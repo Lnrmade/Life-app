@@ -11,16 +11,19 @@ import { todayKey } from "@/lib/dates";
 import { demoData } from "@/lib/demo";
 import { hoursLabel, parseAmount } from "@/lib/format";
 import { gameState } from "@/lib/game";
+import { rememberLang, useT } from "@/lib/i18n";
 import { snapshot, useLife } from "@/lib/store";
 import { cloudEnabled, supabase } from "@/lib/supabase";
 import { EMPTY_DATA } from "@/lib/types";
-import type { LifeData, Settings } from "@/lib/types";
+import type { Language, LifeData, Settings } from "@/lib/types";
 
 const SKINS = ["#f2c9a4", "#e0a676", "#c0875a", "#8a583a"];
 const HAIRS = ["#1c1b20", "#4b2e1c", "#b78338", "#8a8a90"];
 
-function EuroField({ id, label, hint, field }: { id: string; label: string; hint?: string; field: keyof Settings }) {
-  const stored = useLife((s) => s.settings[field]) as number;
+type EuroKey = "openingCash" | "openingSavings" | "savingsGoal" | "openingInvestments" | "investGoal" | "richTarget";
+
+function EuroField({ id, label, hint, field }: { id: string; label: string; hint?: string; field: EuroKey }) {
+  const stored = useLife((s) => s.settings[field]) ?? 0;
   const setSettings = useLife((s) => s.setSettings);
   const [text, setText] = useState(String(stored).replace(".", ","));
   return (
@@ -36,7 +39,7 @@ function EuroField({ id, label, hint, field }: { id: string; label: string; hint
           onChange={(e) => {
             setText(e.target.value);
             const v = parseAmount(e.target.value);
-            if (Number.isFinite(v)) setSettings({ [field]: v });
+            if (Number.isFinite(v)) setSettings({ [field]: v } as Partial<Settings>);
           }}
         />
       </div>
@@ -46,6 +49,7 @@ function EuroField({ id, label, hint, field }: { id: string; label: string; hint
 }
 
 export default function SettingsPage() {
+  const { t, lang } = useT();
   const settings = useLife((s) => s.settings);
   const logs = useLife((s) => s.logs);
   const setSettings = useLife((s) => s.setSettings);
@@ -58,18 +62,23 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState(false);
 
   const syncLine =
-    offline || sync.state === "offline" ? "Offline. Changes upload when you are back online."
-    : sync.state === "syncing" ? "Syncing"
-    : sync.state === "error" ? `Could not sync: ${sync.error}`
-    : sync.lastAt ? `Synced at ${new Date(sync.lastAt).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}`
-    : "Not synced yet";
+    offline || sync.state === "offline" ? t("settings.offline")
+    : sync.state === "syncing" ? t("settings.syncing")
+    : sync.state === "error" ? t("settings.syncError", { error: sync.error ?? "" })
+    : sync.lastAt ? t("settings.synced", { time: new Date(sync.lastAt).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" }) })
+    : t("settings.notSynced");
+
+  const chooseLanguage = (choice: Language) => {
+    rememberLang(choice);
+    setSettings({ language: choice });
+  };
 
   const signOut = async () => {
     if (!supabase) return;
     setBusy(true);
     await syncNow();
     const unsent = useSyncStatus.getState().state !== "idle";
-    if (unsent && !confirm("Some changes could not be uploaded yet. They stay on this device and upload next time you log in here. Log out anyway?")) {
+    if (unsent && !confirm(t("settings.confirmLogout"))) {
       setBusy(false);
       return;
     }
@@ -78,12 +87,12 @@ export default function SettingsPage() {
 
   const deleteAccount = async () => {
     if (!supabase) return;
-    if (!confirm("Delete your account and everything in it? Your logins and all your data are removed for good. This cannot be undone.")) return;
+    if (!confirm(t("settings.confirmDelete"))) return;
     setBusy(true);
     const { error } = await supabase.rpc("delete_my_account");
     if (error) {
       setBusy(false);
-      setMessage(`Could not delete the account: ${error.message}`);
+      setMessage(t("settings.deleteFailed", { error: error.message }));
       return;
     }
     requestWipe();
@@ -97,7 +106,7 @@ export default function SettingsPage() {
     a.download = `life-backup-${todayKey()}.json`;
     a.click();
     URL.revokeObjectURL(a.href);
-    setMessage("Backup downloaded.");
+    setMessage(t("settings.backupDownloaded"));
   };
 
   const importData = async (f: File) => {
@@ -105,134 +114,149 @@ export default function SettingsPage() {
       const data = JSON.parse(await f.text()) as LifeData;
       if (!data || typeof data !== "object" || !data.logs) throw new Error("not a backup");
       replaceAll(data);
-      setMessage("Backup restored.");
+      setMessage(t("settings.backupRestored"));
     } catch {
-      setMessage("That file is not a Life backup. Pick a .json file exported from this page.");
+      setMessage(t("settings.notBackup"));
     }
   };
+
+  const languages: { value: Language; label: string }[] = [
+    { value: "auto", label: t("settings.langAuto") },
+    { value: "nl", label: "Nederlands" },
+    { value: "en", label: "English" },
+  ];
 
   return (
     <main className="mx-auto max-w-[640px]">
       <header className="mb-5 flex items-center gap-3">
-        <Link href="/" aria-label="Back to home" className="grid size-10 place-items-center rounded-full bg-coal text-ash hover:text-bone">
+        <Link href="/" aria-label={t("common.back")} className="grid size-11 shrink-0 place-items-center rounded-full bg-coal text-ash hover:text-bone">
           <PixelIcon name="back" size={14} />
         </Link>
-        <h1 className="font-pixel text-[34px] leading-none">Settings</h1>
+        <h1 className="font-pixel text-[34px] leading-none">{t("settings.title")}</h1>
       </header>
 
       <section className="mb-4 rounded-[20px] bg-coal p-4">
-        <h2 className="mb-3 font-pixel text-[23px] leading-none">Account</h2>
+        <h2 className="mb-3 font-pixel text-[23px] leading-none">{t("settings.language")}</h2>
+        <div role="radiogroup" aria-label={t("settings.language")} className="grid grid-cols-3 gap-1 rounded-xl bg-ink p-1">
+          {languages.map((l) => {
+            const on = (settings.language ?? "auto") === l.value;
+            return (
+              <button
+                key={l.value}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                lang={l.value === "auto" ? lang : l.value}
+                onClick={() => chooseLanguage(l.value)}
+                className={`h-11 min-w-0 truncate rounded-lg px-2 text-[14px] font-medium transition-colors ${on ? "bg-pit text-bone" : "text-ash hover:text-bone"}`}
+              >
+                {l.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="mb-4 rounded-[20px] bg-coal p-4">
+        <h2 className="mb-3 font-pixel text-[23px] leading-none">{t("settings.account")}</h2>
         {cloudEnabled && user ? (
           <div className="space-y-3">
-            <div>
-              <div className="font-medium">{user.email}</div>
+            <div className="min-w-0">
+              <div className="truncate font-medium">{user.email}</div>
               <p role="status" className="text-[14px] text-ash">{syncLine}</p>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" onClick={() => void syncNow()} disabled={sync.state === "syncing"} className="h-12 rounded-xl bg-pit font-medium hover:bg-line disabled:opacity-40">
-                Sync now
+              <button type="button" onClick={() => void syncNow()} disabled={sync.state === "syncing"} className="h-12 rounded-xl bg-pit px-2 font-medium hover:bg-line disabled:opacity-40">
+                {t("settings.syncNow")}
               </button>
-              <button type="button" onClick={() => void signOut()} disabled={busy} className="h-12 rounded-xl bg-pit font-medium hover:bg-line disabled:opacity-40">
-                Log out
+              <button type="button" onClick={() => void signOut()} disabled={busy} className="h-12 rounded-xl bg-pit px-2 font-medium hover:bg-line disabled:opacity-40">
+                {t("settings.logout")}
               </button>
             </div>
             <button type="button" onClick={() => void deleteAccount()} disabled={busy} className="h-11 w-full text-[14px] text-bad underline underline-offset-4 disabled:opacity-40">
-              Delete my account and data
+              {t("settings.deleteAccount")}
             </button>
           </div>
         ) : (
-          <p className="text-[14px] text-ash">
-            Accounts are not set up, so your data stays on this device only. Use the backup below to move it somewhere else.
-          </p>
+          <p className="text-[14px] text-ash">{t("settings.noAccounts")}</p>
         )}
       </section>
 
       <section className="rounded-[20px] bg-coal p-4">
-        <h2 className="mb-3 font-pixel text-[23px] leading-none">Your character</h2>
+        <h2 className="mb-3 font-pixel text-[23px] leading-none">{t("settings.character")}</h2>
         <div className="flex items-center gap-4">
           <div className="stage-dots shrink-0 rounded-xl bg-ink">
-            <Character look={look} width={120} />
+            <Character look={look} width={110} />
           </div>
-          <div className="space-y-4">
-            <Swatches label="Skin" colors={SKINS} value={settings.skin} onChange={(skin) => setSettings({ skin })} />
-            <Swatches label="Hair" colors={HAIRS} value={settings.hair} onChange={(hair) => setSettings({ hair })} />
+          <div className="min-w-0 space-y-4">
+            <Swatches label={t("settings.skin")} colors={SKINS} value={settings.skin} onChange={(skin) => setSettings({ skin })} />
+            <Swatches label={t("settings.hair")} colors={HAIRS} value={settings.hair} onChange={(hair) => setSettings({ hair })} />
             <Link href="/evolution" className="inline-block text-[14px] text-bone underline underline-offset-4">
-              See every stage he can reach
+              {t("settings.evolution")}
             </Link>
           </div>
         </div>
       </section>
 
       <section className="mt-4 space-y-4 rounded-[20px] bg-coal p-4">
-        <h2 className="font-pixel text-[23px] leading-none">Money</h2>
-        <EuroField id="cash" field="openingCash" label="Cash you start with" hint="What is in your current account today. Transactions you log add to or subtract from this." />
-        <EuroField id="saved" field="openingSavings" label="Savings you start with" />
-        <EuroField id="goal" field="savingsGoal" label="Savings goal" />
-        <EuroField id="rich" field="richTarget" label="Rich means" hint="Cash plus savings at which he wears the suit and the stack in his hands is at its thickest. Outfits unlock at 2%, 10%, 25%, 50% and 100% of this." />
-        <label className="flex items-center justify-between gap-4 pt-1">
-          <span className="text-[15px]">Wishlist counts savings as money you can spend</span>
-          <input
-            type="checkbox"
-            className="size-6 accent-(--color-cash)"
-            checked={settings.wishIncludesSavings}
-            onChange={(e) => setSettings({ wishIncludesSavings: e.target.checked })}
-          />
-        </label>
+        <h2 className="font-pixel text-[23px] leading-none">{t("settings.money")}</h2>
+        <EuroField id="cash" field="openingCash" label={t("settings.cashStart")} hint={t("settings.cashHint")} />
+        <EuroField id="saved" field="openingSavings" label={t("settings.savingsStart")} />
+        <EuroField id="savingsGoal" field="savingsGoal" label={t("settings.savingsGoal")} />
+        <EuroField id="invested" field="openingInvestments" label={t("settings.investStart")} hint={t("settings.investHint")} />
+        <EuroField id="investGoal" field="investGoal" label={t("settings.investGoal")} />
+        <EuroField id="rich" field="richTarget" label={t("settings.rich")} hint={t("settings.richHint")} />
       </section>
 
       <section className="mt-4 space-y-4 rounded-[20px] bg-coal p-4">
-        <h2 className="font-pixel text-[23px] leading-none">Weekly goals</h2>
-        <Row text="Gym workouts a week">
-          <Stepper label="gym workouts a week" value={settings.gymPerWeek} min={1} max={14} onChange={(v) => setSettings({ gymPerWeek: v })} />
+        <h2 className="font-pixel text-[23px] leading-none">{t("settings.goals")}</h2>
+        <Row text={t("settings.gymWeek")}>
+          <Stepper label={t("settings.gymWeek")} value={settings.gymPerWeek} min={1} max={14} onChange={(v) => setSettings({ gymPerWeek: v })} />
         </Row>
-        <Row text="Sport sessions a week">
-          <Stepper label="sport sessions a week" value={settings.sportPerWeek} min={1} max={14} onChange={(v) => setSettings({ sportPerWeek: v })} />
+        <Row text={t("settings.sportWeek")}>
+          <Stepper label={t("settings.sportWeek")} value={settings.sportPerWeek} min={1} max={14} onChange={(v) => setSettings({ sportPerWeek: v })} />
         </Row>
-        <Row text="Sleep a night">
-          <Stepper label="hours of sleep" value={settings.sleepHours} min={5} max={10} step={0.5} format={hoursLabel} onChange={(v) => setSettings({ sleepHours: v })} />
+        <Row text={t("settings.sleepNight")}>
+          <Stepper label={t("settings.sleepNight")} value={settings.sleepHours} min={5} max={10} step={0.5} format={hoursLabel} onChange={(v) => setSettings({ sleepHours: v })} />
         </Row>
-        <Row text="Work hours a week">
-          <Stepper label="work hours a week" value={settings.workHoursPerWeek} min={5} max={90} step={5} format={(v) => `${v}h`} onChange={(v) => setSettings({ workHoursPerWeek: v })} />
+        <Row text={t("settings.workWeek")}>
+          <Stepper label={t("settings.workWeek")} value={settings.workHoursPerWeek} min={5} max={90} step={5} format={(v) => `${v}h`} onChange={(v) => setSettings({ workHoursPerWeek: v })} />
         </Row>
       </section>
 
       <section className="mt-4 rounded-[20px] bg-coal p-4">
-        <h2 className="mb-2 font-pixel text-[23px] leading-none">Your data</h2>
-        <p className="mb-4 text-[14px] text-ash">
-          {user
-            ? "Your data syncs to your account, so it follows you to every device you log in on. A backup file is optional."
-            : "Everything is stored in this browser on this device. Nothing is uploaded. Download a backup now and then, and use it to move to another phone or laptop."}
-        </p>
+        <h2 className="mb-2 font-pixel text-[23px] leading-none">{t("settings.data")}</h2>
+        <p className="mb-4 text-[14px] text-ash">{user ? t("settings.dataCloud") : t("settings.dataLocal")}</p>
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={exportData} className="h-12 rounded-xl bg-pit font-medium hover:bg-line">
-            Download backup
+          <button type="button" onClick={exportData} className="min-h-12 rounded-xl bg-pit px-2 py-2 font-medium hover:bg-line">
+            {t("settings.download")}
           </button>
-          <button type="button" onClick={() => file.current?.click()} className="h-12 rounded-xl bg-pit font-medium hover:bg-line">
-            Restore backup
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (confirm(user ? "Replace everything in your account with six months of example data? Use Erase everything afterwards to start for real." : "Replace everything with six months of example data?")) {
-                replaceAll(demoData());
-                setMessage("Example data loaded. Erase everything to start for real.");
-              }
-            }}
-            className="h-12 rounded-xl bg-pit font-medium hover:bg-line"
-          >
-            Load example data
+          <button type="button" onClick={() => file.current?.click()} className="min-h-12 rounded-xl bg-pit px-2 py-2 font-medium hover:bg-line">
+            {t("settings.restore")}
           </button>
           <button
             type="button"
             onClick={() => {
-              if (confirm(user ? "Erase all logs, lists, trips and settings in your account, on every device? This cannot be undone." : "Erase all logs, lists, trips and settings on this device? This cannot be undone.")) {
-                replaceAll(EMPTY_DATA);
-                setMessage("Everything erased.");
+              if (confirm(user ? t("settings.confirmExampleCloud") : t("settings.confirmExampleLocal"))) {
+                replaceAll({ ...demoData(), settings: { ...demoData().settings, language: settings.language } });
+                setMessage(t("settings.exampleLoaded"));
               }
             }}
-            className="h-12 rounded-xl bg-pit font-medium text-bad hover:bg-line"
+            className="min-h-12 rounded-xl bg-pit px-2 py-2 font-medium hover:bg-line"
           >
-            Erase everything
+            {t("settings.example")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (confirm(user ? t("settings.confirmEraseCloud") : t("settings.confirmEraseLocal"))) {
+                replaceAll({ ...EMPTY_DATA, settings: { ...EMPTY_DATA.settings, language: settings.language } });
+                setMessage(t("settings.erased"));
+              }
+            }}
+            className="min-h-12 rounded-xl bg-pit px-2 py-2 font-medium text-bad hover:bg-line"
+          >
+            {t("settings.erase")}
           </button>
         </div>
         <input
@@ -256,7 +280,7 @@ export default function SettingsPage() {
 
 function Row({ text, children }: { text: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
       <span className="text-[15px]">{text}</span>
       {children}
     </div>

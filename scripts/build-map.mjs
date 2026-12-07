@@ -1,4 +1,6 @@
 // Turns Natural Earth country shapes into a grid of dots, one list per country.
+// Miller projection: close to the familiar Mercator look, but the poles stay finite, so the
+// whole world fits, from the top of Greenland down to Antarctica.
 // Run with `npm run build:map`. The result is committed, so builds do not need it.
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -10,15 +12,15 @@ const iso = require("i18n-iso-countries");
 const topo = JSON.parse(readFileSync(require.resolve("world-atlas/countries-50m.json"), "utf8"));
 
 const COLS = 400;
-const LAT_TOP = 78;
-const LAT_BOTTOM = -56;
+const LAT_TOP = 84;
+const LAT_BOTTOM = -86;
 const ROW_H = Math.sqrt(3) / 2; // dots sit in a honeycomb
 
 const cell = (2 * Math.PI) / COLS;
-const mercY = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
-const latOf = (y) => ((2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180) / Math.PI;
-const yTop = mercY(LAT_TOP);
-const ROWS = Math.ceil((yTop - mercY(LAT_BOTTOM)) / (cell * ROW_H));
+const millerY = (lat) => 1.25 * Math.log(Math.tan(Math.PI / 4 + (0.4 * lat * Math.PI) / 180));
+const latOf = (y) => (2.5 * (Math.atan(Math.exp(0.8 * y)) - Math.PI / 4) * 180) / Math.PI;
+const yTop = millerY(LAT_TOP);
+const ROWS = Math.ceil((yTop - millerY(LAT_BOTTOM)) / (cell * ROW_H));
 
 const lonLat = (col, row) => [
   ((col + (row % 2 ? 0.5 : 0) + 0.5) / COLS) * 360 - 180,
@@ -28,7 +30,7 @@ const lonLat = (col, row) => [
 // A few places Natural Earth ships without an ISO number.
 const EXTRA = { Kosovo: ["983", "XK"], "N. Cyprus": ["984", ""], Somaliland: ["985", ""] };
 const RENAME = { "N. Cyprus": "Northern Cyprus", "United States of America": "United States", "Dem. Rep. Congo": "DR Congo", "Bosnia and Herz.": "Bosnia and Herzegovina", "Central African Rep.": "Central African Republic", "Dominican Rep.": "Dominican Republic", "Eq. Guinea": "Equatorial Guinea", "S. Sudan": "South Sudan", "W. Sahara": "Western Sahara", "Falkland Is.": "Falkland Islands", "Solomon Is.": "Solomon Islands", "Marshall Is.": "Marshall Islands", "Cayman Is.": "Cayman Islands", "Faeroe Is.": "Faroe Islands", "Cook Is.": "Cook Islands", "Fr. Polynesia": "French Polynesia", "St. Kitts and Nevis": "Saint Kitts and Nevis", "St. Vin. and Gren.": "Saint Vincent and the Grenadines", "Antigua and Barb.": "Antigua and Barbuda", "N. Mariana Is.": "Northern Mariana Islands", "U.S. Virgin Is.": "US Virgin Islands", "British Virgin Is.": "British Virgin Islands", "Turks and Caicos Is.": "Turks and Caicos Islands", "São Tomé and Principe": "São Tomé and Príncipe", "Vatican": "Vatican City", "eSwatini": "Eswatini" };
-const SKIP = new Set(["Antarctica", "Indian Ocean Ter.", "Siachen Glacier", "Ashmore and Cartier Is."]);
+const SKIP = new Set(["Indian Ocean Ter.", "Siachen Glacier", "Ashmore and Cartier Is."]);
 
 const countries = feature(topo, topo.objects.countries)
   .features.filter((f) => !SKIP.has(f.properties.name))

@@ -15,6 +15,7 @@
   --color-work: #5cc8ff;
   --color-finance: #ffd23f;
   --color-savings: #5eead4;
+  --color-invest: #f472b6;
   --color-trip: #ff6a2b;
   --color-bad: #ff5d5d;
 
@@ -72,11 +73,14 @@ body {
   outline-offset: 2px;
 }
 
-input,
-textarea,
-select {
-  font: inherit;
-  font-size: 16px; /* stops iOS zooming on focus */
+/* In the base layer, so utility classes (a big amount field, the pixel font) can still override it. */
+@layer base {
+  input,
+  textarea,
+  select {
+    font: inherit;
+    font-size: 16px; /* stops iOS zooming on focus */
+  }
 }
 
 input[type="number"]::-webkit-outer-spin-button,

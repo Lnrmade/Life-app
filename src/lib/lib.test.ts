@@ -3,7 +3,6 @@ import { addDays, todayKey, weekStart } from "./dates";
 import { parseAmount } from "./format";
 import { bodyFrom, gameState, levelFrom, moneyFrom, streakFrom, wealthFrom, xpForLevel } from "./game";
 import { parseGroceryText } from "./groceries";
-import { extractPreview, isPrivateAddress, parsePrice } from "./preview";
 import { DEFAULT_SETTINGS, EMPTY_DATA } from "./types";
 import type { Logs } from "./types";
 
@@ -65,6 +64,20 @@ describe("game", () => {
     expect(m).toMatchObject({ cash: 1300, saved: 350, total: 1650, monthIn: 2000, monthOut: 500 });
   });
 
+  it("counts investments: moves come out of cash, gains and losses do not", () => {
+    const l = logs({
+      finance: [{ id: "a", date: today, type: "income", amount: 3000, category: "Salary" }],
+      invest: [
+        { id: "i1", date: today, amount: 1000, type: "move" },
+        { id: "i2", date: today, amount: -200, type: "move" },
+        { id: "i3", date: today, amount: 50, type: "result" },
+        { id: "i4", date: today, amount: -80, type: "result" },
+      ],
+    });
+    const m = moneyFrom(l, { ...DEFAULT_SETTINGS, openingInvestments: 500 }, today);
+    expect(m).toMatchObject({ cash: 2200, putIn: 1300, investResult: -30, invested: 1270, total: 3470 });
+  });
+
   it("thickens the cash stack with money and unlocks outfits at set shares", () => {
     expect(wealthFrom(0, 10000)).toMatchObject({ tier: 0, bills: 0 });
     expect(wealthFrom(-50, 10000)).toMatchObject({ tier: 0, bills: 0 });
@@ -103,42 +116,6 @@ describe("parseGroceryText", () => {
 
   it("splits a single comma separated line", () => {
     expect(parseGroceryText("melk, brood, kaas", false).map((i) => i.name)).toEqual(["Melk", "Brood", "Kaas"]);
-  });
-});
-
-describe("link previews", () => {
-  it("parses prices in both notations", () => {
-    expect(parsePrice("1.299,00")).toBe(1299);
-    expect(parsePrice("1,299.00")).toBe(1299);
-    expect(parsePrice("49,95")).toBe(49.95);
-    expect(parsePrice("1.299")).toBe(1299);
-    expect(parsePrice(329)).toBe(329);
-    expect(parsePrice("gratis")).toBeUndefined();
-  });
-
-  it("prefers JSON-LD product data", () => {
-    const html = `<html><head><title>Shop</title>
-      <meta property="og:title" content="Sony WH-1000XM5 &amp; case">
-      <meta property="og:image" content="/img/xm5.jpg">
-      <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Product","name":"Sony WH-1000XM5","image":["https://cdn.shop.nl/a.jpg"],"offers":{"@type":"Offer","price":"329.00","priceCurrency":"EUR"}}]}</script>
-      </head></html>`;
-    expect(extractPreview(html, "https://shop.nl/p/1")).toEqual({
-      title: "Sony WH-1000XM5 & case",
-      image: "https://shop.nl/img/xm5.jpg",
-      price: 329,
-      currency: "EUR",
-      site: undefined,
-    });
-  });
-
-  it("falls back to meta tags and the page title", () => {
-    const html = `<title> Running  shoes | Store </title><meta content="139,95" property="product:price:amount"><meta property="product:price:currency" content="eur"><meta property="og:site_name" content="Store">`;
-    expect(extractPreview(html, "https://store.com/x")).toMatchObject({ title: "Running shoes | Store", price: 139.95, currency: "EUR", site: "Store" });
-  });
-
-  it("refuses internal addresses", () => {
-    for (const ip of ["127.0.0.1", "10.1.2.3", "192.168.1.10", "172.20.0.1", "169.254.169.254", "::1", "fd00::1", "::ffff:10.0.0.1"]) expect(isPrivateAddress(ip)).toBe(true);
-    for (const ip of ["8.8.8.8", "151.101.1.69", "2a00:1450:400e:80c::200e"]) expect(isPrivateAddress(ip)).toBe(false);
   });
 });
 
@@ -258,5 +235,23 @@ describe("mergeData", () => {
     expect(merged.groceries.map((g) => g.name)).toEqual(["Melk", "Brood"]);
     expect(merged.settings.gymPerWeek).toBe(3);
     expect(mergeData(EMPTY_DATA, old).settings.gymPerWeek).toBe(6);
+  });
+});
+
+/* ---------- grocery categories ---------- */
+import { guessCategory } from "./groceries";
+
+describe("guessCategory", () => {
+  it("sorts common Dutch and English items", () => {
+    const cases: [string, string][] = [
+      ["Bananen", "fruit"], ["Avocado", "fruit"], ["Kipfilet", "meat"], ["Rundergehakt", "meat"], ["Zalm", "meat"],
+      ["Tomatenblokjes", "pantry"], ["Tomaten", "veg"], ["Diepvries spinazie", "frozen"], ["Spinazie", "veg"],
+      ["Griekse yoghurt", "dairy"], ["Eieren", "dairy"], ["Kwark", "dairy"], ["Volkoren brood", "bakery"], ["Pindakaas", "bakery"],
+      ["Havermout", "bakery"], ["Rijst", "pantry"], ["Olijfolie", "pantry"], ["Zwarte bonen", "pantry"], ["Sperziebonen", "veg"],
+      ["Koffiebonen", "drinks"], ["Bier", "drinks"], ["Wasmiddel", "household"], ["Tandpasta", "care"], ["Eiwitreep", "snacks"],
+      ["Ui", "veg"], ["Fruitsalade", "fruit"], ["Chicken breast", "meat"], ["Oat milk", "dairy"], ["Batterijen", "household"],
+      ["Iets onbekends", "other"],
+    ];
+    for (const [name, cat] of cases) expect(`${name}:${guessCategory(name)}`).toBe(`${name}:${cat}`);
   });
 });

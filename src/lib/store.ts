@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { mergeData } from "./sync";
 import { DEFAULT_SETTINGS, EMPTY_DATA } from "./types";
-import type { GroceryItem, LifeData, Logs, Settings, TrackerId, Trip, WishItem } from "./types";
+import type { GroceryCategory, GroceryItem, LifeData, Logs, Settings, TrackerId, Trip } from "./types";
 
 export const uid = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -31,9 +31,7 @@ interface Actions {
   setAllGroceries: (needed: boolean) => void;
   clearGroceries: () => void;
 
-  addWish: (url: string) => string;
-  updateWish: (id: string, patch: Partial<WishItem>) => void;
-  removeWish: (id: string) => void;
+  setGroceryCategory: (id: string, category: GroceryCategory) => void;
 
   saveTrip: (trip: Omit<Trip, "id"> & { id?: string }) => void;
   removeTrip: (id: string) => void;
@@ -119,16 +117,8 @@ export const useLife = create<LifeStore>()(
         set((s) => ({ groceries: s.groceries.map((g) => (g.needed === needed ? g : { ...g, needed })) })),
       clearGroceries: () => set({ groceries: [] }),
 
-      addWish: (url) => {
-        const id = uid();
-        let site = url;
-        try { site = new URL(url).hostname.replace(/^www\./, ""); } catch { /* keep raw */ }
-        const item: WishItem = { id, url, title: site, site, currency: "EUR", addedAt: Date.now(), status: "loading" };
-        set((s) => ({ wishlist: [item, ...s.wishlist] }));
-        return id;
-      },
-      updateWish: (id, patch) => set((s) => ({ wishlist: s.wishlist.map((w) => (w.id === id ? { ...w, ...patch } : w)) })),
-      removeWish: (id) => set((s) => ({ wishlist: s.wishlist.filter((w) => w.id !== id) })),
+      setGroceryCategory: (id, category) =>
+        set((s) => ({ groceries: s.groceries.map((g) => (g.id === id ? { ...g, category } : g)) })),
 
       saveTrip: (trip) =>
         set((s) =>

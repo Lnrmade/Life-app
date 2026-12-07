@@ -7,18 +7,14 @@ import { PixelIcon } from "@/components/PixelIcon";
 import { Sheet } from "@/components/Sheet";
 import { Label, PrimaryButton, TextInput } from "@/components/ui";
 import { prettyDate, todayKey } from "@/lib/dates";
+import { useT } from "@/lib/i18n";
 import { useLife } from "@/lib/store";
 import type { Trip } from "@/lib/types";
 
+const ROW_H = Math.sqrt(3) / 2;
+
 const flag = (a2: string) =>
   a2.length === 2 ? String.fromCodePoint(...[...a2.toUpperCase()].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65)) : "";
-
-const tripDates = (t: Trip) => {
-  const long: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
-  if (t.from && t.to && t.from !== t.to) return `${prettyDate(t.from)} to ${prettyDate(t.to, long)}`;
-  if (t.from || t.to) return prettyDate((t.from || t.to)!, long);
-  return "No dates";
-};
 
 interface Draft {
   id?: string;
@@ -30,6 +26,7 @@ interface Draft {
 }
 
 export default function TripsPage() {
+  const { t, lang, locale } = useT();
   const trips = useLife((s) => s.trips);
   const saveTrip = useLife((s) => s.saveTrip);
   const removeTrip = useLife((s) => s.removeTrip);
@@ -45,27 +42,56 @@ export default function TripsPage() {
     void import("@/data/world-dots.json").then((m) => setData(m.default as MapData));
   }, []);
 
-  const byId = useMemo(() => new Map((data?.countries ?? []).map((c) => [c.id, c])), [data]);
-  const visited = useMemo(() => new Set(trips.map((t) => t.country)), [trips]);
-  const sorted = useMemo(
-    () => [...trips].sort((a, b) => ((b.from ?? b.to ?? "") > (a.from ?? a.to ?? "") ? 1 : -1)),
-    [trips],
+  // Country names in the reader's language, with the English name as fallback.
+  const nameOf = useMemo(() => {
+    let names: Intl.DisplayNames | null = null;
+    try {
+      names = new Intl.DisplayNames([lang], { type: "region" });
+    } catch { /* very old browser */ }
+    return (c: MapCountry) => {
+      if (!names || c.a2.length !== 2) return c.name;
+      try {
+        const n = names.of(c.a2);
+        return n && n !== c.a2 ? n : c.name;
+      } catch {
+        return c.name;
+      }
+    };
+  }, [lang]);
+
+  const countries = useMemo(
+    () => (data?.countries ?? []).map((c) => ({ c, label: nameOf(c) })).sort((a, b) => a.label.localeCompare(b.label, locale)),
+    [data, nameOf, locale],
   );
+  const byId = useMemo(() => new Map((data?.countries ?? []).map((c) => [c.id, c])), [data]);
+  const visited = useMemo(() => new Set(trips.map((tr) => tr.country)), [trips]);
+  const sorted = useMemo(() => [...trips].sort((a, b) => ((b.from ?? b.to ?? "") > (a.from ?? a.to ?? "") ? 1 : -1)), [trips]);
   const matches = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = data?.countries ?? [];
-    return q ? list.filter((c) => c.name.toLowerCase().includes(q)) : list;
-  }, [data, query]);
+    if (!q) return countries;
+    return countries.filter(({ c, label }) => label.toLowerCase().includes(q) || c.name.toLowerCase().includes(q));
+  }, [countries, query]);
 
+  const tripDates = (tr: Trip) => {
+    const long: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
+    if (tr.from && tr.to && tr.from !== tr.to) return t("trips.range", { from: prettyDate(tr.from, undefined, locale), to: prettyDate(tr.to, long, locale) });
+    if (tr.from || tr.to) return prettyDate((tr.from || tr.to)!, long, locale);
+    return t("trips.noDates");
+  };
+
+  const openPicker = () => {
+    // The search is cleared when the list opens, not when a country is picked, so the list does not jump while it closes.
+    setQuery("");
+    setPicking(true);
+  };
   const startFor = (c: MapCountry) => {
     setPicking(false);
-    setQuery("");
     setCity("");
     setDraft({ country: c.id, from: "", to: "", note: "", cities: [] });
   };
-  const edit = (t: Trip) => {
+  const edit = (tr: Trip) => {
     setCity("");
-    setDraft({ id: t.id, country: t.country, from: t.from ?? "", to: t.to ?? "", note: t.note ?? "", cities: t.cities });
+    setDraft({ id: tr.id, country: tr.country, from: tr.from ?? "", to: tr.to ?? "", note: tr.note ?? "", cities: tr.cities });
   };
   const addCity = () => {
     const name = city.trim();
@@ -88,80 +114,79 @@ export default function TripsPage() {
       note: draft.note.trim() || undefined,
       cities,
     });
-    const isNew = !visited.has(draft.country);
     setDraft(null);
-    // Frame the new country so you can watch it fill in.
-    if (isNew) setTimeout(() => map.current?.showCountries([draft.country]), 250);
   };
 
   const draftCountry = draft ? byId.get(draft.country) : null;
   const total = data?.countries.length ?? 0;
+  const aspect = data ? `${data.cols} / ${(data.rows * ROW_H).toFixed(2)}` : "16 / 10";
 
   return (
     <main style={{ "--tc": "var(--color-trip)" } as React.CSSProperties}>
       <header className="mb-4 flex items-end justify-between gap-3">
-        <div>
-          <h1 className="font-pixel text-[34px] leading-none">Trips</h1>
-          <p className="mt-1.5 text-[14px] text-ash">
-            {visited.size === 0 ? "Tap a country on the map, or log your first trip." : `${visited.size} of ${total} countries and territories`}
-          </p>
+        <div className="min-w-0">
+          <h1 className="font-pixel text-[34px] leading-none">{t("trips.title")}</h1>
+          <p className="mt-1.5 text-[14px] text-ash">{visited.size === 0 ? t("trips.start") : t("trips.count", { n: visited.size, total })}</p>
         </div>
-        <button
-          type="button"
-          onClick={() => setPicking(true)}
-          className="px-corners flex h-11 shrink-0 items-center gap-2 bg-trip px-4 font-pixel text-[22px] text-ink active:scale-95"
-        >
+        <button type="button" onClick={openPicker} className="px-corners flex h-11 shrink-0 items-center gap-2 bg-trip px-4 font-pixel text-[22px] text-ink active:scale-95">
           <PixelIcon name="plus" size={12} />
-          Log trip
+          {t("trips.log")}
         </button>
       </header>
 
-      <section className="relative overflow-hidden rounded-[20px] bg-coal" aria-label="Map of countries you have visited">
-        <div className="h-[min(58dvh,520px)] min-h-[320px]">
+      <section className="relative overflow-hidden rounded-[20px] bg-coal" aria-label={t("trips.mapLabel")}>
+        {/* Sized to the shape of the world, so the whole map fits: nothing cut off at the top or bottom. */}
+        <div className="mx-auto w-full" style={{ aspectRatio: aspect, maxHeight: "72dvh", maxWidth: data ? `calc(72dvh * ${data.cols} / ${(data.rows * ROW_H).toFixed(2)})` : undefined }}>
           {data ? (
-            <DotMap ref={map} data={data} visited={visited} selected={draft?.country ?? null} onPick={startFor} />
+            <DotMap
+              ref={map}
+              data={data}
+              visited={visited}
+              selected={draft?.country ?? null}
+              onPick={startFor}
+              nameOf={nameOf}
+              labels={{ map: t("trips.mapAria", { n: visited.size }), zoomIn: t("trips.zoomIn"), zoomOut: t("trips.zoomOut") }}
+            />
           ) : (
-            <div className="grid h-full place-items-center text-ash">Drawing the world</div>
-          )}
-        </div>
-        <div className="absolute left-3 top-3 flex gap-2">
-          <div className="rounded-full border border-line bg-coal/90 px-3 py-1.5 font-pixel text-[21px]">
-            <span className="text-trip">{visited.size}</span>
-            <span className="text-ash"> / {total}</span>
-          </div>
-        </div>
-        <div className="absolute bottom-3 left-3 flex overflow-hidden rounded-xl border border-line bg-coal/90 text-[13px]">
-          <button type="button" onClick={() => map.current?.showWorld()} className="h-10 px-3 hover:bg-pit">
-            Whole world
-          </button>
-          {visited.size > 0 && (
-            <button type="button" onClick={() => map.current?.showCountries([...visited])} className="h-10 border-l border-line px-3 hover:bg-pit">
-              My trips
-            </button>
+            <div className="grid h-full place-items-center text-ash">{t("trips.drawing")}</div>
           )}
         </div>
       </section>
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <div className="font-pixel text-[21px]">
+          <span className="text-trip">{visited.size}</span>
+          <span className="text-ash"> / {total}</span>
+        </div>
+        <div className="flex overflow-hidden rounded-xl border border-line bg-coal text-[13px]">
+          <button type="button" onClick={() => map.current?.showWorld()} className="h-10 px-3 hover:bg-pit">
+            {t("trips.wholeWorld")}
+          </button>
+          {visited.size > 0 && (
+            <button type="button" onClick={() => map.current?.showCountries([...visited])} className="h-10 border-l border-line px-3 hover:bg-pit">
+              {t("trips.myTrips")}
+            </button>
+          )}
+        </div>
+      </div>
 
-      <section className="mt-4" aria-label="Your trips">
+      <section className="mt-4" aria-label={t("trips.yourTrips")}>
         {sorted.length === 0 ? (
-          <p className="rounded-[20px] bg-coal p-4 text-[14px] text-ash">
-            Every country you log lights up dot by dot. Start with the places you have already been. Dates are optional.
-          </p>
+          <p className="rounded-[20px] bg-coal p-4 text-[14px] text-ash">{t("trips.emptyNote")}</p>
         ) : (
           <ul className="grid gap-2 sm:grid-cols-2">
-            {sorted.map((t) => {
-              const c = byId.get(t.country);
+            {sorted.map((tr) => {
+              const c = byId.get(tr.country);
               return (
-                <li key={t.id}>
-                  <button type="button" onClick={() => edit(t)} className="flex w-full items-center gap-3 rounded-[16px] bg-coal p-3 text-left hover:bg-pit">
+                <li key={tr.id}>
+                  <button type="button" onClick={() => edit(tr)} className="flex w-full items-center gap-3 rounded-[16px] bg-coal p-3 text-left hover:bg-pit">
                     <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-pit text-[22px]" aria-hidden="true">
                       {c ? flag(c.a2) || "•" : "•"}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-pixel text-[23px] leading-tight">{c?.name ?? "Unknown place"}</span>
+                      <span className="block truncate font-pixel text-[23px] leading-tight">{c ? nameOf(c) : t("trips.unknown")}</span>
                       <span className="block truncate text-[13px] text-ash">
-                        {tripDates(t)}
-                        {t.cities.length ? `, ${t.cities.join(", ")}` : ""}
+                        {tripDates(tr)}
+                        {tr.cities.length ? `, ${tr.cities.join(", ")}` : ""}
                       </span>
                     </span>
                   </button>
@@ -173,47 +198,42 @@ export default function TripsPage() {
       </section>
 
       {/* Pick a country */}
-      <Sheet open={picking} onClose={() => setPicking(false)} title="Where did you go?" color="var(--color-trip)">
-        <TextInput autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search countries" aria-label="Search countries" />
-        <ul className="mt-3 h-[46dvh] overflow-y-auto">
-          {matches.map((c) => (
+      <Sheet open={picking} onClose={() => setPicking(false)} title={t("trips.where")} color="var(--color-trip)">
+        <TextInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("trips.search")} aria-label={t("trips.search")} type="search" enterKeyHint="search" />
+        <ul className="mt-3 h-[52dvh] overflow-y-auto overscroll-contain">
+          {matches.map(({ c, label }) => (
             <li key={c.id}>
               <button type="button" onClick={() => startFor(c)} className="flex h-12 w-full items-center gap-3 rounded-xl px-2 text-left hover:bg-pit">
                 <span className="w-7 text-center text-[20px]" aria-hidden="true">{flag(c.a2)}</span>
-                <span className="flex-1 truncate">{c.name}</span>
-                {visited.has(c.id) && <span className="text-[13px] text-trip">Visited</span>}
+                <span className="min-w-0 flex-1 truncate">{label}</span>
+                {visited.has(c.id) && <span className="shrink-0 text-[13px] text-trip">{t("trips.visited")}</span>}
               </button>
             </li>
           ))}
-          {matches.length === 0 && <li className="px-2 py-3 text-ash">No country matches &ldquo;{query}&rdquo;.</li>}
+          {matches.length === 0 && <li className="px-2 py-3 text-ash">{t("trips.noMatch", { q: query })}</li>}
         </ul>
       </Sheet>
 
       {/* Log or edit a trip */}
-      <Sheet
-        open={!!draft}
-        onClose={() => setDraft(null)}
-        title={draftCountry ? `${flag(draftCountry.a2)} ${draftCountry.name}`.trim() : "Trip"}
-        color="var(--color-trip)"
-      >
+      <Sheet open={!!draft} onClose={() => setDraft(null)} title={draftCountry ? `${flag(draftCountry.a2)} ${nameOf(draftCountry)}`.trim() : t("trips.title")} color="var(--color-trip)">
         {draft && (
           <form onSubmit={save} className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label htmlFor="from">From</Label>
-                <TextInput id="from" type="date" max={todayKey()} value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} />
+              <div className="min-w-0">
+                <Label htmlFor="from">{t("trips.from")}</Label>
+                <TextInput id="from" type="date" max={todayKey()} value={draft.from} onChange={(e) => setDraft({ ...draft, from: e.target.value })} className="px-3" />
               </div>
-              <div>
-                <Label htmlFor="to">Until</Label>
-                <TextInput id="to" type="date" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} />
+              <div className="min-w-0">
+                <Label htmlFor="to">{t("trips.until")}</Label>
+                <TextInput id="to" type="date" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} className="px-3" />
               </div>
             </div>
             <div>
-              <Label htmlFor="note">Note</Label>
-              <TextInput id="note" value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} placeholder="Visited family" />
+              <Label htmlFor="note">{t("trips.note")}</Label>
+              <TextInput id="note" value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} placeholder={t("trips.notePlaceholder")} />
             </div>
             <div>
-              <Label htmlFor="city">Cities visited</Label>
+              <Label htmlFor="city">{t("trips.cities")}</Label>
               {draft.cities.length > 0 && (
                 <ul className="mb-2 flex flex-wrap gap-2">
                   {draft.cities.map((c) => (
@@ -221,8 +241,8 @@ export default function TripsPage() {
                       <button
                         type="button"
                         onClick={() => setDraft({ ...draft, cities: draft.cities.filter((x) => x !== c) })}
-                        aria-label={`Remove ${c}`}
-                        className="flex h-9 items-center gap-2 rounded-full border border-trip px-3 text-[14px] text-trip"
+                        aria-label={t("trips.removeCity", { c })}
+                        className="flex h-10 items-center gap-2 rounded-full border border-trip px-3 text-[14px] text-trip"
                       >
                         {c}
                         <PixelIcon name="close" size={8} />
@@ -242,10 +262,11 @@ export default function TripsPage() {
                       addCity();
                     }
                   }}
-                  placeholder="Berlin"
+                  enterKeyHint="enter"
+                  placeholder={t("trips.cityPlaceholder")}
                 />
                 <button type="button" onClick={addCity} className="h-12 shrink-0 rounded-xl bg-pit px-4 font-medium hover:bg-line">
-                  Add
+                  {t("trips.add")}
                 </button>
               </div>
             </div>
@@ -257,13 +278,13 @@ export default function TripsPage() {
                     removeTrip(draft.id!);
                     setDraft(null);
                   }}
+                  aria-label={t("common.delete")}
                   className="flex h-13 shrink-0 items-center gap-2 rounded-xl bg-pit px-4 text-bad hover:bg-line"
                 >
                   <PixelIcon name="trash" size={13} />
-                  Delete
                 </button>
               )}
-              <PrimaryButton type="submit">{draft.id ? "Save trip" : "Log trip"}</PrimaryButton>
+              <PrimaryButton type="submit">{draft.id ? t("trips.save") : t("trips.log")}</PrimaryButton>
             </div>
           </form>
         )}

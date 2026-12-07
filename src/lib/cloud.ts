@@ -37,6 +37,8 @@ function loadMemory(userId: string): Memory {
 }
 
 const PAGE = 1000;
+
+const isRejectedKind = (e: { code?: string; message?: string }) => e.code === "23514" || /check constraint/i.test(e.message ?? "");
 const BATCH = 200;
 
 const looksOffline = (message: string) => (typeof navigator !== "undefined" && navigator.onLine === false) || /fetch|network|load failed|timeout/i.test(message);
@@ -90,15 +92,25 @@ export function startSync(sb: SupabaseClient, userId: string) {
     const { rows, marks } = diff(flatten(snapshot()), mem.shadow);
     for (let i = 0; i < rows.length; i += BATCH) {
       const batch = rows.slice(i, i + BATCH);
-      const { error } = await sb.from("entries").upsert(
-        batch.map((r) => ({ user_id: userId, kind: r.kind, id: r.id, data: r.data, deleted: r.deleted })),
-        { onConflict: "user_id,kind,id" },
-      );
-      if (error) throw new Error(error.message);
-      for (const r of batch) {
+      const toRow = (r: Row) => ({ user_id: userId, kind: r.kind, id: r.id, data: r.data, deleted: r.deleted });
+      const commit = (r: Row) => {
         const key = keyOf(r.kind, r.id);
         if (marks[key] === null) delete mem.shadow[key];
         else mem.shadow[key] = marks[key]!;
+      };
+      const { error } = await sb.from("entries").upsert(batch.map(toRow), { onConflict: "user_id,kind,id" });
+      if (error && isRejectedKind(error)) {
+        // The database does not accept one of these kinds yet (its SQL update has not been run).
+        // Upload the rest one by one; the refused rows stay on this device and are tried again later.
+        for (const r of batch) {
+          const one = await sb.from("entries").upsert([toRow(r)], { onConflict: "user_id,kind,id" });
+          if (!one.error) commit(r);
+          else if (!isRejectedKind(one.error)) throw new Error(one.error.message);
+        }
+      } else if (error) {
+        throw new Error(error.message);
+      } else {
+        for (const r of batch) commit(r);
       }
       save();
     }

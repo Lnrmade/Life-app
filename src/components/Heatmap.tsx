@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { addDays, fromKey, weekStart } from "@/lib/dates";
+import { useT } from "@/lib/i18n";
 
 interface Props {
   values: Map<string, number>;
@@ -13,10 +14,11 @@ interface Props {
   gap?: number;
 }
 
-const DAYS = ["M", "", "W", "", "F", "", "S"];
+const DAYS = { en: ["M", "", "W", "", "F", "", "S"], nl: ["M", "", "W", "", "V", "", "Z"] };
 
 /** Weeks run left to right, Monday on top. The newest week is the last column. */
 export function Heatmap({ values, today, weeks, color, labels = false, gap = 3 }: Props) {
+  const { lang, locale } = useT();
   const { cells, months } = useMemo(() => {
     const first = addDays(weekStart(today), -(weeks - 1) * 7);
     const list: { key: string; v: number | null; future: boolean }[] = [];
@@ -27,12 +29,12 @@ export function Heatmap({ values, today, weeks, color, labels = false, gap = 3 }
         list.push({ key, v: values.get(key) ?? null, future: key > today });
         if (d === 0) {
           const date = fromKey(key);
-          if (date.getDate() <= 7) monthMarks.push({ col: w, name: date.toLocaleDateString("en-GB", { month: "short" }) });
+          if (date.getDate() <= 7) monthMarks.push({ col: w, name: date.toLocaleDateString(locale, { month: "short" }) });
         }
       }
     }
     return { cells: list, months: monthMarks };
-  }, [values, today, weeks]);
+  }, [values, today, weeks, locale]);
 
   const grid = (
     <div
@@ -62,7 +64,7 @@ export function Heatmap({ values, today, weeks, color, labels = false, gap = 3 }
   return (
     <div className="flex gap-2">
       <div className="grid grid-rows-7 pt-[18px] text-[11px] leading-none text-dim" style={{ gap }}>
-        {DAYS.map((d, i) => (
+        {DAYS[lang].map((d, i) => (
           <span key={i} className="flex items-center">{d}</span>
         ))}
       </div>

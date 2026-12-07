@@ -49,10 +49,8 @@ const config = readConfig();
 const openingHash = typeof window !== "undefined" ? window.location.hash : "";
 const hashParams = new URLSearchParams(openingHash.replace(/^#/, ""));
 export const openedFromResetLink = hashParams.get("type") === "recovery" && hashParams.has("access_token");
-export const openingLinkError: string | null = hashParams.get("error_code") || hashParams.get("error")
-  ? (hashParams.get("error_code") === "otp_expired" || /expired|invalid/i.test(hashParams.get("error_description") ?? "")
-      ? "That link has expired or was already used. Request a new one."
-      : (hashParams.get("error_description") ?? "That link did not work. Request a new one."))
+export const openingLinkError: "expired" | "broken" | null = hashParams.get("error_code") || hashParams.get("error")
+  ? (hashParams.get("error_code") === "otp_expired" || /expired|invalid/i.test(hashParams.get("error_description") ?? "") ? "expired" : "broken")
   : null;
 
 /** Set when the variables are filled in but wrong. The app shows this instead of starting. */

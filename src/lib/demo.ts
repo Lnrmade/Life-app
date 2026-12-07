@@ -15,7 +15,7 @@ export function demoData(): LifeData {
 
   const today = todayKey();
   const data: LifeData = {
-    logs: { gym: [], sport: [], sleep: [], work: [], finance: [], savings: [] },
+    logs: { gym: [], sport: [], sleep: [], work: [], finance: [], savings: [], invest: [] },
     groceries: [],
     wishlist: [],
     trips: [],
@@ -49,6 +49,8 @@ export function demoData(): LifeData {
     if (dow === 5) data.logs.finance.push({ id: id(), date, type: "expense", amount: 55 + Math.round(rnd() * 40), category: "Groceries" });
     if (rnd() < 0.2) data.logs.finance.push({ id: id(), date, type: "expense", amount: 12 + Math.round(rnd() * 45), category: pick(["Eating out", "Fun", "Transport", "Clothes"]) });
     if (dom === 26) data.logs.savings.push({ id: id(), date, amount: pick([300, 400, 500]) });
+    if (dom === 27) data.logs.invest.push({ id: id(), date, amount: 250, type: "move", note: "ETF" });
+    if (dom === 28) data.logs.invest.push({ id: id(), date, amount: Math.round((rnd() - 0.35) * 120), type: "result" });
   }
 
   let stamp = Date.now() - 100000;
@@ -61,13 +63,6 @@ export function demoData(): LifeData {
   grocery("Kwark", true, "3");
   grocery("Volkoren brood", true);
   grocery("Avocado", true, "2");
-
-  data.wishlist = [
-    { id: id(), url: "https://example.com/headphones", title: "Wireless noise cancelling headphones", site: "example.com", price: 329, currency: "EUR", addedAt: stamp++, status: "ready" },
-    { id: id(), url: "https://example.com/monitor", title: "27 inch 4K monitor", site: "example.com", price: 449.99, currency: "EUR", addedAt: stamp++, status: "ready" },
-    { id: id(), url: "https://example.com/bike", title: "Gravel bike", site: "example.com", price: 12499, currency: "EUR", addedAt: stamp++, status: "ready" },
-    { id: id(), url: "https://example.com/shoes", title: "Running shoes", site: "example.com", price: 139.95, currency: "EUR", addedAt: stamp++, status: "ready" },
-  ];
 
   data.trips = [
     { id: id(), country: "528", cities: ["Tilburg", "Amsterdam"], note: "Home" },

@@ -13,7 +13,7 @@ import type { LifeData, TrackerId } from "./types";
  */
 
 export type Kind = TrackerId | "grocery" | "wish" | "trip" | "settings";
-export const TRACKER_KINDS: TrackerId[] = ["gym", "sport", "sleep", "work", "finance", "savings"];
+export const TRACKER_KINDS: TrackerId[] = ["gym", "sport", "sleep", "work", "finance", "savings", "invest"];
 
 export interface Row {
   kind: Kind;

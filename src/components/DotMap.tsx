@@ -27,6 +27,9 @@ interface Props {
   visited: Set<string>;
   selected?: string | null;
   onPick: (country: MapCountry) => void;
+  /** Country name in the reader's language. */
+  nameOf?: (country: MapCountry) => string;
+  labels?: { map: string; zoomIn: string; zoomOut: string };
   ref?: React.Ref<DotMapHandle>;
 }
 
@@ -78,19 +81,19 @@ function flatten(data: MapData): Flat {
   return { x, y, owner, box, byCell };
 }
 
-export function DotMap({ data, visited, selected, onPick, ref }: Props) {
+export function DotMap({ data, visited, selected, onPick, nameOf, labels, ref }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const flat = useRef<Flat | null>(null);
   const view = useRef({ k: 1, tx: 0, ty: 0, w: 0, h: 0, minK: 1 });
   const target = useRef<{ k: number; tx: number; ty: number } | null>(null);
   const fillStart = useRef(new Map<number, number>());
-  const state = useRef({ visited, selected, onPick });
+  const state = useRef({ visited, selected, onPick, nameOf });
   const request = useRef<() => void>(() => {});
   const known = useRef<Set<string> | null>(null);
 
   useEffect(() => {
-    state.current = { visited, selected, onPick };
+    state.current = { visited, selected, onPick, nameOf };
   });
 
   const fitBox = (x0: number, y0: number, x1: number, y1: number, pad: number) => {
@@ -115,7 +118,7 @@ export function DotMap({ data, visited, selected, onPick, ref }: Props) {
 
   useImperativeHandle(ref, () => ({
     showWorld: () => {
-      target.current = fitBox(0, 0, data.cols, data.rows * ROW_H, 8);
+      target.current = fitBox(0, 0, data.cols, data.rows * ROW_H, 0);
       request.current();
     },
     showCountries: (ids) => {
@@ -244,7 +247,7 @@ export function DotMap({ data, visited, selected, onPick, ref }: Props) {
           const b = f.box[ci];
           const px = b.cx * v.k + v.tx, py = b.cy * v.k + v.ty;
           if (px < 0 || py < 0 || px > v.w || py > v.h) continue;
-          const name = data.countries[ci].name;
+          const name = state.current.nameOf?.(data.countries[ci]) ?? data.countries[ci].name;
           ctx.lineWidth = 4;
           ctx.strokeStyle = "rgb(12 12 14 / 0.85)";
           ctx.strokeText(name, px, py);
@@ -269,9 +272,9 @@ export function DotMap({ data, visited, selected, onPick, ref }: Props) {
       el.width = Math.round(v.w * dpr); el.height = Math.round(v.h * dpr);
       v.minK = Math.min(v.w / worldW, v.h / worldH);
       if (first) {
+        // Open on the whole world: every visited country is visible as it fills in.
         first = false;
-        const b = boxOf([...state.current.visited]);
-        Object.assign(v, b ? fitBox(b.x0, b.y0, b.x1, b.y1, 48) : fitBox(0, 0, worldW, worldH, 8));
+        Object.assign(v, fitBox(0, 0, worldW, worldH, 0));
       } else {
         v.tx = v.w / 2 - centre.x * v.k; v.ty = v.h / 2 - centre.y * v.k;
       }
@@ -373,7 +376,7 @@ export function DotMap({ data, visited, selected, onPick, ref }: Props) {
       el.removeEventListener("wheel", wheel);
     };
     // The map is built once per data set; everything else is read from refs.
-  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data]);
 
   const nudge = (factor: number) => {
     const v = view.current;
@@ -387,15 +390,15 @@ export function DotMap({ data, visited, selected, onPick, ref }: Props) {
       <canvas
         ref={canvas}
         role="img"
-        aria-label={`World map. ${visited.size} countries visited are lit up.`}
+        aria-label={labels?.map ?? `World map. ${visited.size} countries visited are lit up.`}
         className="block h-full w-full touch-none cursor-grab active:cursor-grabbing"
         style={{ width: "100%", height: "100%" }}
       />
       <div className="absolute bottom-3 right-3 flex flex-col overflow-hidden rounded-xl border border-line bg-coal/90">
-        <button type="button" aria-label="Zoom in" onClick={() => nudge(1.7)} className="size-10 font-pixel text-[24px] leading-none hover:bg-pit">
+        <button type="button" aria-label={labels?.zoomIn ?? "Zoom in"} onClick={() => nudge(1.7)} className="size-11 font-pixel text-[24px] leading-none hover:bg-pit">
           +
         </button>
-        <button type="button" aria-label="Zoom out" onClick={() => nudge(1 / 1.7)} className="size-10 border-t border-line font-pixel text-[24px] leading-none hover:bg-pit">
+        <button type="button" aria-label={labels?.zoomOut ?? "Zoom out"} onClick={() => nudge(1 / 1.7)} className="size-11 border-t border-line font-pixel text-[24px] leading-none hover:bg-pit">
           −
         </button>
       </div>

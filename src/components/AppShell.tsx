@@ -10,15 +10,16 @@ import { AuthScreen } from "./AuthScreen";
 import { LegacyOffer } from "./LegacyOffer";
 import { PixelIcon } from "./PixelIcon";
 import type { IconName } from "./PixelIcon";
-import { hasPendingChanges, startSync, stopSync, useSyncStatus, wipeLocal } from "@/lib/cloud";
+import { hasPendingChanges, startSync, stopSync, wipeLocal } from "@/lib/cloud";
+import { useT } from "@/lib/i18n";
+import type { Key } from "@/lib/i18n";
 import { activateScope, useLife } from "@/lib/store";
-import { configError, openedFromResetLink, openingLinkError, supabase, supabaseHost } from "@/lib/supabase";
+import { configError, openedFromResetLink, openingLinkError, supabase } from "@/lib/supabase";
 
-const TABS: { href: string; label: string; icon: IconName }[] = [
-  { href: "/", label: "Home", icon: "home" },
-  { href: "/groceries", label: "Groceries", icon: "cart" },
-  { href: "/wishlist", label: "Wishlist", icon: "heart" },
-  { href: "/trips", label: "Trips", icon: "pin" },
+const TABS: { href: string; label: Key; icon: IconName }[] = [
+  { href: "/", label: "nav.home", icon: "home" },
+  { href: "/groceries", label: "nav.groceries", icon: "cart" },
+  { href: "/trips", label: "nav.trips", icon: "pin" },
 ];
 
 type Phase =
@@ -34,22 +35,18 @@ const AUTH_PATIENCE_MS = 4000;
 function Splash() {
   return (
     <main className="grid min-h-dvh place-items-center" aria-busy="true">
-      <div className="text-center">
-        <div className="font-pixel text-[41px] leading-none">Life</div>
-        <p className="mt-2 text-[14px] text-ash">Loading</p>
-      </div>
+      <div className="font-pixel text-[41px] leading-none">Life</div>
     </main>
   );
 }
 
 function ConfigProblem({ message }: { message: string }) {
+  const { t } = useT();
   return (
     <main className="mx-auto flex min-h-dvh max-w-[460px] flex-col justify-center px-5">
-      <h1 className="font-pixel text-[34px] leading-none">Accounts are not set up correctly</h1>
+      <h1 className="font-pixel text-[34px] leading-none">{t("config.title")}</h1>
       <p className="mt-4 text-bone">{message}</p>
-      <p className="mt-3 text-[14px] text-ash">
-        Fix the value in Vercel, under Settings, Environment Variables, then redeploy. Nothing on this device has been lost.
-      </p>
+      <p className="mt-3 text-[14px] text-ash">{t("config.hint")}</p>
     </main>
   );
 }
@@ -65,7 +62,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const event = useLife((s) => s.event);
   const [dismissed, setDismissed] = useState(0);
   const toast = event && event.at !== dismissed ? event : null;
-  const sync = useSyncStatus();
+  const { t, lang } = useT();
 
   useEffect(() => {
     let alive = true;
@@ -176,6 +173,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
+
+  useEffect(() => {
     if (!event) return;
     const timer = setTimeout(() => setDismissed(event.at), 2200);
     return () => clearTimeout(timer);
@@ -186,24 +187,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (configError) return <ConfigProblem message={configError} />;
   if (phase.kind === "loading") return <Splash />;
   if (phase.kind === "out" || phase.kind === "recovery") {
-    return <AuthScreen mode={phase.kind === "recovery" ? "recovery" : "login"} initialError={openingLinkError ?? ""} onRecovered={() => void finishRecoveryRef.current()} />;
+    return <AuthScreen
+        mode={phase.kind === "recovery" ? "recovery" : "login"}
+        initialError={openingLinkError === "expired" ? t("auth.linkExpired") : openingLinkError === "broken" ? t("auth.linkBroken") : ""}
+        onRecovered={() => void finishRecoveryRef.current()}
+      />;
   }
-
-  const notice =
-    phase.user && (sync.state === "offline" || phase.offline)
-      ? "Offline. Your changes are saved on this device and upload when you are back online."
-      : phase.user && sync.state === "error"
-        ? `Could not sync with ${supabaseHost ?? "the server"} right now${sync.error ? ` (${sync.error})` : ""}. Your changes are safe on this device and it will try again.`
-        : "";
 
   return (
     <AuthContext.Provider value={{ user: phase.user, offline: phase.offline }}>
       <div className="mx-auto min-h-dvh w-full max-w-[1040px] px-4 pb-[calc(96px+env(safe-area-inset-bottom))] pt-[calc(14px+env(safe-area-inset-top))] sm:px-6">
-        {notice && (
-          <p role="status" className="mb-3 rounded-xl bg-coal px-3 py-2 text-[13px] text-ash">
-            {notice}
-          </p>
-        )}
         {children}
       </div>
 
@@ -228,8 +221,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
       </AnimatePresence>
 
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-ink/92 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
-        <ul className="mx-auto flex max-w-[520px] items-stretch justify-between px-2">
+      <nav aria-label={t("nav.main")} className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-ink/92 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
+        <ul className="mx-auto flex max-w-[420px] items-stretch justify-between px-2">
           {TABS.map((tab) => {
             const active = isActive(tab.href);
             return (
@@ -240,7 +233,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   className={`flex h-[64px] flex-col items-center justify-center gap-1.5 text-[12px] font-medium transition-colors ${active ? "text-cash" : "text-ash hover:text-bone"}`}
                 >
                   <PixelIcon name={tab.icon} size={20} />
-                  {tab.label}
+                  {t(tab.label)}
                 </Link>
               </li>
             );

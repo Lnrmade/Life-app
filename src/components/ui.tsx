@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useT } from "@/lib/i18n";
 
 export function Label({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) {
   return (
@@ -63,14 +64,15 @@ export function Stepper({
   format?: (v: number) => string;
   label: string;
 }) {
+  const { t } = useT();
   const set = (v: number) => onChange(Math.max(min, Math.min(max, Math.round(v * 100) / 100)));
   return (
     <div className="flex items-center gap-3" role="group" aria-label={label}>
-      <button type="button" aria-label={`Less ${label}`} onClick={() => set(value - step)} className="size-11 rounded-full bg-pit font-pixel text-[27px] leading-none hover:bg-line">
+      <button type="button" aria-label={t("common.less", { x: label })} onClick={() => set(value - step)} className="size-11 rounded-full bg-pit font-pixel text-[27px] leading-none hover:bg-line">
         −
       </button>
       <output className="min-w-[92px] text-center font-pixel text-[37px] leading-none tabular-nums">{format ? format(value) : value}</output>
-      <button type="button" aria-label={`More ${label}`} onClick={() => set(value + step)} className="size-11 rounded-full bg-pit font-pixel text-[27px] leading-none hover:bg-line">
+      <button type="button" aria-label={t("common.more", { x: label })} onClick={() => set(value + step)} className="size-11 rounded-full bg-pit font-pixel text-[27px] leading-none hover:bg-line">
         +
       </button>
     </div>
@@ -98,12 +100,15 @@ export function PrimaryButton({ children, className, ...rest }: React.ButtonHTML
 }
 
 export function Tile({ value, label, tone }: { value: ReactNode; label: string; tone?: string }) {
+  // Long amounts get a smaller size instead of wrapping onto two lines on narrow phones.
+  const text = typeof value === "string" ? value : "";
+  const size = text.length > 9 ? "text-[17px]" : text.length > 6 ? "text-[19px] min-[400px]:text-[22px]" : "text-[24px]";
   return (
-    <div className="rounded-xl bg-pit px-3 py-2.5">
-      <div className="font-pixel text-[24px] leading-tight" style={tone ? { color: tone } : undefined}>
+    <div className="min-w-0 rounded-xl bg-pit px-3 py-2.5">
+      <div className={`truncate whitespace-nowrap font-pixel leading-tight ${size}`} style={tone ? { color: tone } : undefined}>
         {value}
       </div>
-      <div className="mt-0.5 text-[12px] text-ash">{label}</div>
+      <div className="mt-0.5 text-[12px] leading-snug text-ash">{label}</div>
     </div>
   );
 }

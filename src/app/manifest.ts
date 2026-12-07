@@ -15,15 +15,9 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
       { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
-    // On Android, "Share" from a browser or shop app can send a link straight to the wishlist.
-    share_target: {
-      action: "/wishlist",
-      method: "GET",
-      params: { title: "title", text: "text", url: "url" },
-    },
     shortcuts: [
       { name: "Groceries", url: "/groceries" },
-      { name: "Wishlist", url: "/wishlist" },
+      { name: "Trips", url: "/trips" },
     ],
   };
 }

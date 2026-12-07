@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Sheet } from "./Sheet";
 import { PrimaryButton } from "./ui";
+import { useT } from "@/lib/i18n";
 import { STORE_NAME, useLife } from "@/lib/store";
 import { isEmptyData, TRACKER_KINDS } from "@/lib/sync";
 import { DEFAULT_SETTINGS, EMPTY_DATA } from "@/lib/types";
@@ -18,6 +19,7 @@ const countOf = (d: LifeData) =>
 export function LegacyOffer({ userId }: { userId: string }) {
   const [offer, setOffer] = useState<LifeData | null>(null);
   const adopt = useLife((s) => s.adoptData);
+  const { t } = useT();
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -51,14 +53,11 @@ export function LegacyOffer({ userId }: { userId: string }) {
   };
 
   return (
-    <Sheet open={!!offer} onClose={() => setOffer(null)} title="Data found on this device">
+    <Sheet open={!!offer} onClose={() => setOffer(null)} title={t("legacy.title")}>
       {offer && (
         <div className="space-y-4">
-          <p className="text-ash">
-            This device has {countOf(offer)} items from before accounts. If they are yours, add them to your account so they sync
-            and are not lost.
-          </p>
-          <PrimaryButton onClick={add}>Add to my account</PrimaryButton>
+          <p className="text-ash">{t("legacy.body", { n: countOf(offer) })}</p>
+          <PrimaryButton onClick={add}>{t("legacy.add")}</PrimaryButton>
           <button
             type="button"
             onClick={() => {
@@ -67,7 +66,7 @@ export function LegacyOffer({ userId }: { userId: string }) {
             }}
             className="h-12 w-full rounded-xl bg-pit font-medium hover:bg-line"
           >
-            Not mine, leave it
+            {t("legacy.notMine")}
           </button>
         </div>
       )}

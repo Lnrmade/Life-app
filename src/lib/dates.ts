@@ -28,12 +28,13 @@ export const daysBetween = (a: string, b: string) =>
 
 export const monthOf = (k: string) => k.slice(0, 7);
 
-export const prettyDate = (k: string, opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" }) =>
-  fromKey(k).toLocaleDateString("en-GB", opts);
+export const prettyDate = (k: string, opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" }, locale = "en-GB") =>
+  fromKey(k).toLocaleDateString(locale, opts);
 
-export const relativeDay = (k: string, today = todayKey()) => {
+/** "Today", "Yesterday" or a short date, in the given language. */
+export const relativeDay = (k: string, today: string, words: { today: string; yesterday: string }, locale = "en-GB") => {
   const diff = daysBetween(k, today);
-  if (diff === 0) return "Today";
-  if (diff === 1) return "Yesterday";
-  return prettyDate(k, { weekday: "short", day: "numeric", month: "short" });
+  if (diff === 0) return words.today;
+  if (diff === 1) return words.yesterday;
+  return prettyDate(k, { weekday: "short", day: "numeric", month: "short" }, locale);
 };

@@ -1,4 +1,5 @@
 import { addDays, daysBetween, fromKey, monthOf, weekStart } from "./dates";
+import type { Key } from "./i18n";
 import type { LifeData, Logs, Settings, TrackerId } from "./types";
 
 /* ---------- XP ---------- */
@@ -27,9 +28,13 @@ export interface XpBreakdown {
   work: number;
   finance: number;
   savings: number;
+  invest: number;
   strength: number;
   total: number;
 }
+
+/** Putting money away earns XP; taking it out or a change in market value does not. */
+const depositXp = (amount: number) => (amount > 0 ? Math.min(50, Math.round(amount / 10)) : 0);
 
 export function xpBreakdown(logs: Logs, settings: Settings): XpBreakdown {
   const gym = logs.gym.reduce((s, l) => s + gymXp(l.minutes), 0);
@@ -39,8 +44,9 @@ export function xpBreakdown(logs: Logs, settings: Settings): XpBreakdown {
   for (const hours of sumByDay(logs.work, (l) => l.hours).values()) work += Math.min(80, Math.round(hours * 8));
   let finance = 0;
   for (const count of sumByDay(logs.finance, () => 1).values()) finance += Math.min(15, count * 5);
-  const savings = logs.savings.reduce((s, l) => s + (l.amount > 0 ? Math.min(50, Math.round(l.amount / 10)) : 0), 0);
-  return { gym, sport, sleep, work, finance, savings, strength: gym + sport, total: gym + sport + sleep + work + finance + savings };
+  const savings = logs.savings.reduce((s, l) => s + depositXp(l.amount), 0);
+  const invest = (logs.invest ?? []).reduce((s, l) => s + (l.type === "move" ? depositXp(l.amount) : 0), 0);
+  return { gym, sport, sleep, work, finance, savings, invest, strength: gym + sport, total: gym + sport + sleep + work + finance + savings + invest };
 }
 
 /** XP a single new entry is worth, for the "+XP" toast. */
@@ -51,7 +57,8 @@ export function xpForEntry(id: TrackerId, entry: Record<string, unknown>, settin
     case "sleep": return sleepXp(Number(entry.hours), settings.sleepHours);
     case "work": return Math.min(80, Math.round(Number(entry.hours) * 8));
     case "finance": return 5;
-    case "savings": return Number(entry.amount) > 0 ? Math.min(50, Math.round(Number(entry.amount) / 10)) : 0;
+    case "savings": return depositXp(Number(entry.amount));
+    case "invest": return entry.type === "move" ? depositXp(Number(entry.amount)) : 0;
   }
 }
 
@@ -69,9 +76,9 @@ export function levelFrom(totalXp: number) {
   while (xpForLevel(level + 1) <= totalXp) level++;
   const floor = xpForLevel(level);
   const span = xpForLevel(level + 1) - floor;
-  let title = TITLES[0][1];
-  for (const [min, name] of TITLES) if (level >= min) title = name;
-  return { level, into: totalXp - floor, span, title };
+  let titleIndex = 0;
+  TITLES.forEach(([min], i) => { if (level >= min) titleIndex = i; });
+  return { level, into: totalXp - floor, span, title: TITLES[titleIndex][1], titleIndex };
 }
 
 /* ---------- Body ---------- */
@@ -109,8 +116,15 @@ export function moneyFrom(logs: Logs, settings: Settings, today: string) {
   }
   const moved = logs.savings.reduce((s, l) => s + l.amount, 0);
   const saved = settings.openingSavings + moved;
-  const cash = settings.openingCash + income - expense - moved;
-  return { cash, saved, total: cash + saved, monthIn, monthOut };
+  let investMoves = 0, investResult = 0;
+  for (const l of logs.invest ?? []) {
+    if (l.type === "move") investMoves += l.amount;
+    else investResult += l.amount;
+  }
+  const putIn = (settings.openingInvestments ?? 0) + investMoves;
+  const invested = putIn + investResult;
+  const cash = settings.openingCash + income - expense - moved - investMoves;
+  return { cash, saved, invested, putIn, investResult, total: cash + saved + invested, monthIn, monthOut };
 }
 
 export function wealthFrom(total: number, richTarget: number) {
@@ -158,13 +172,14 @@ export function streakFrom(logs: Logs, today: string) {
 
 /* ---------- Per-tracker views ---------- */
 
-export const TRACKERS: { id: TrackerId; name: string; color: string; verb: string }[] = [
-  { id: "gym", name: "Gym", color: "var(--color-gym)", verb: "Log workout" },
-  { id: "sport", name: "Sport", color: "var(--color-sport)", verb: "Log session" },
-  { id: "sleep", name: "Sleep", color: "var(--color-sleep)", verb: "Log sleep" },
-  { id: "work", name: "Work", color: "var(--color-work)", verb: "Log hours" },
-  { id: "finance", name: "Finance", color: "var(--color-finance)", verb: "Add transaction" },
-  { id: "savings", name: "Savings", color: "var(--color-savings)", verb: "Move money" },
+export const TRACKERS: { id: TrackerId; color: string }[] = [
+  { id: "gym", color: "var(--color-gym)" },
+  { id: "sport", color: "var(--color-sport)" },
+  { id: "sleep", color: "var(--color-sleep)" },
+  { id: "work", color: "var(--color-work)" },
+  { id: "finance", color: "var(--color-finance)" },
+  { id: "savings", color: "var(--color-savings)" },
+  { id: "invest", color: "var(--color-invest)" },
 ];
 
 export const trackerMeta = (id: TrackerId) => TRACKERS.find((t) => t.id === id)!;
@@ -194,50 +209,65 @@ export function dayValues(id: TrackerId, logs: Logs, settings: Settings): Map<st
     case "savings":
       for (const [d, a] of sumByDay(logs.savings, (l) => l.amount)) if (a > 0) put(d, 0.45 + 0.55 * clamp01(a / 200));
       break;
+    case "invest":
+      for (const [d, a] of sumByDay((logs.invest ?? []).filter((l) => l.type === "move"), (l) => l.amount)) if (a > 0) put(d, 0.45 + 0.55 * clamp01(a / 200));
+      break;
   }
   return out;
 }
 
+/** A line of text to translate: a dictionary key and the values that go into it. */
+export type Msg = [Key, Record<string, string | number>?];
+
 export interface TrackerSummary {
   /** Short line under the name, e.g. "2 of 4 this week". */
-  line: string;
+  line: Msg;
   /** 0..1 towards this period's goal. */
   progress: number;
 }
 
-export function summarize(id: TrackerId, data: Pick<LifeData, "logs" | "settings">, today: string): TrackerSummary {
+const euros = (n: number) => `€${Math.round(n).toLocaleString("nl-NL")}`;
+const decimal = (n: number) => (Math.round(n * 10) / 10).toLocaleString("nl-NL");
+
+export function summarize(id: TrackerId, data: Pick<LifeData, "logs" | "settings">, today: string, locale = "en-GB"): TrackerSummary {
   const { logs, settings } = data;
   const monday = weekStart(today);
   const inWeek = <T extends { date: string }>(rows: T[]) => rows.filter((l) => l.date >= monday && l.date <= today);
   switch (id) {
     case "gym": {
       const n = inWeek(logs.gym).length;
-      return { line: `${n} of ${settings.gymPerWeek} this week`, progress: clamp01(n / settings.gymPerWeek) };
+      return { line: ["sum.perWeek", { n, goal: settings.gymPerWeek }], progress: clamp01(n / settings.gymPerWeek) };
     }
     case "sport": {
       const n = inWeek(logs.sport).length;
-      return { line: `${n} of ${settings.sportPerWeek} this week`, progress: clamp01(n / settings.sportPerWeek) };
+      return { line: ["sum.perWeek", { n, goal: settings.sportPerWeek }], progress: clamp01(n / settings.sportPerWeek) };
     }
     case "sleep": {
       const { avg } = energyFrom(logs, settings, today);
       return {
-        line: avg === null ? `Goal ${settings.sleepHours}h a night` : `${avg.toFixed(1).replace(".", ",")}h average this week`,
+        line: avg === null ? ["sum.sleepGoal", { h: decimal(settings.sleepHours) }] : ["sum.sleepAvg", { h: decimal(avg) }],
         progress: avg === null ? 0 : clamp01(avg / settings.sleepHours),
       };
     }
     case "work": {
       const h = inWeek(logs.work).reduce((s, l) => s + l.hours, 0);
-      return { line: `${Math.round(h * 10) / 10} of ${settings.workHoursPerWeek}h this week`, progress: clamp01(h / settings.workHoursPerWeek) };
+      return { line: ["sum.work", { h: decimal(h), goal: settings.workHoursPerWeek }], progress: clamp01(h / settings.workHoursPerWeek) };
     }
     case "finance": {
       const m = moneyFrom(logs, settings, today);
       const net = m.monthIn - m.monthOut;
-      return { line: `${net >= 0 ? "+" : "−"}€${Math.abs(Math.round(net)).toLocaleString("nl-NL")} in ${fromKey(today).toLocaleDateString("en-GB", { month: "short" })}`, progress: m.monthIn > 0 ? clamp01(net / m.monthIn) : 0 };
+      const month = fromKey(today).toLocaleDateString(locale, { month: "short" });
+      return { line: ["sum.finance", { sign: net >= 0 ? "+" : "−", amount: euros(Math.abs(net)), month }], progress: m.monthIn > 0 ? clamp01(net / m.monthIn) : 0 };
     }
     case "savings": {
       const m = moneyFrom(logs, settings, today);
       const pct = settings.savingsGoal > 0 ? clamp01(m.saved / settings.savingsGoal) : 0;
-      return { line: `${Math.round(pct * 100)}% of €${settings.savingsGoal.toLocaleString("nl-NL")}`, progress: pct };
+      return { line: ["sum.goalPct", { pct: Math.round(pct * 100), goal: euros(settings.savingsGoal) }], progress: pct };
+    }
+    case "invest": {
+      const m = moneyFrom(logs, settings, today);
+      const pct = settings.investGoal > 0 ? clamp01(m.invested / settings.investGoal) : 0;
+      return { line: ["sum.goalPct", { pct: Math.round(pct * 100), goal: euros(settings.investGoal) }], progress: pct };
     }
   }
 }

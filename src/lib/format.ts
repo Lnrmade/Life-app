@@ -15,6 +15,9 @@ export const moneyIn = (n: number, currency: string) => {
   }
 };
 
+/** Euros without the space, for tight spots: "€1.530". */
+export const moneyTight = (n: number) => money(n).replace("€ ", "€").replace("-€", "−€");
+
 export const n1 = (n: number) => num.format(n);
 
 /** Parses what people type into a money field: "1.299,50", "12,5", "12.50", "€ 40". */

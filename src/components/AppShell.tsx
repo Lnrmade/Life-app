@@ -12,7 +12,7 @@ import { PixelIcon } from "./PixelIcon";
 import type { IconName } from "./PixelIcon";
 import { hasPendingChanges, startSync, stopSync, useSyncStatus, wipeLocal } from "@/lib/cloud";
 import { activateScope, useLife } from "@/lib/store";
-import { supabase } from "@/lib/supabase";
+import { configError, openedFromResetLink, openingLinkError, supabase, supabaseHost } from "@/lib/supabase";
 
 const TABS: { href: string; label: string; icon: IconName }[] = [
   { href: "/", label: "Home", icon: "home" },
@@ -28,6 +28,31 @@ type Phase =
   | { kind: "ready"; user: AuthUser | null; offline: boolean };
 
 const LAST_USER = "life-last-user";
+/** How long to wait for the login check before opening from the copy on this device. */
+const AUTH_PATIENCE_MS = 4000;
+
+function Splash() {
+  return (
+    <main className="grid min-h-dvh place-items-center" aria-busy="true">
+      <div className="text-center">
+        <div className="font-pixel text-[41px] leading-none">Life</div>
+        <p className="mt-2 text-[14px] text-ash">Loading</p>
+      </div>
+    </main>
+  );
+}
+
+function ConfigProblem({ message }: { message: string }) {
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-[460px] flex-col justify-center px-5">
+      <h1 className="font-pixel text-[34px] leading-none">Accounts are not set up correctly</h1>
+      <p className="mt-4 text-bone">{message}</p>
+      <p className="mt-3 text-[14px] text-ash">
+        Fix the value in Vercel, under Settings, Environment Variables, then redeploy. Nothing on this device has been lost.
+      </p>
+    </main>
+  );
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -62,6 +87,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       loaded.current = id;
       await activateScope(id);
       if (!alive || mine !== generation.current) return;
+      // A reset-password link signs you in and asks for a new password; the password screen wins.
+      if (phaseRef.current.kind === "recovery") {
+        loaded.current = null;
+        return;
+      }
       if (user && supabase) {
         try { localStorage.setItem(LAST_USER, JSON.stringify(user)); } catch { /* ignore */ }
         startSync(supabase, user.id);
@@ -82,6 +112,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       show({ kind: "out" });
     };
 
+    if (configError) return;
     if (!supabase) {
       void enter(null);
       return () => {
@@ -90,6 +121,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
 
     const sb = supabase;
+    // Opened from a reset-password link: ask for the new password before anything else.
+    if (openedFromResetLink) show({ kind: "recovery" });
     const asUser = (u: { id: string; email?: string }): AuthUser => ({ id: u.id, email: u.email ?? "" });
 
     // Opened with no connection and an expired login: carry on from the saved copy.
@@ -114,8 +147,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       }, 0);
     });
 
+    // Supabase retries a failed login refresh for up to half a minute. Do not leave the screen empty meanwhile:
+    // after a few seconds open from this device's copy (or show the login), and let the check finish in the background.
+    const patience = setTimeout(() => {
+      if (alive && phaseRef.current.kind === "loading") offlineFallback();
+    }, AUTH_PATIENCE_MS);
+
     finishRecoveryRef.current = async () => {
       phaseRef.current = { kind: "loading" };
+      try { window.history.replaceState(null, "", window.location.pathname); } catch { /* ignore */ }
       const { data: got } = await sb.auth.getSession();
       if (got.session?.user) await enter(asUser(got.session.user));
       else show({ kind: "out" });
@@ -123,6 +163,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
     return () => {
       alive = false;
+      clearTimeout(patience);
       data.subscription.unsubscribe();
       stopSync();
     };
@@ -142,16 +183,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const isActive = (href: string) => (href === "/" ? pathname === "/" || pathname.startsWith("/track") : pathname.startsWith(href));
 
-  if (phase.kind === "loading") return <div className="min-h-dvh" aria-busy="true" />;
+  if (configError) return <ConfigProblem message={configError} />;
+  if (phase.kind === "loading") return <Splash />;
   if (phase.kind === "out" || phase.kind === "recovery") {
-    return <AuthScreen mode={phase.kind === "recovery" ? "recovery" : "login"} onRecovered={() => void finishRecoveryRef.current()} />;
+    return <AuthScreen mode={phase.kind === "recovery" ? "recovery" : "login"} initialError={openingLinkError ?? ""} onRecovered={() => void finishRecoveryRef.current()} />;
   }
 
   const notice =
     phase.user && (sync.state === "offline" || phase.offline)
       ? "Offline. Your changes are saved on this device and upload when you are back online."
       : phase.user && sync.state === "error"
-        ? "Could not sync right now. Your changes are safe on this device and it will try again."
+        ? `Could not sync with ${supabaseHost ?? "the server"} right now${sync.error ? ` (${sync.error})` : ""}. Your changes are safe on this device and it will try again.`
         : "";
 
   return (

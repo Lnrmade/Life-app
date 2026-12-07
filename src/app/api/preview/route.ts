@@ -10,8 +10,16 @@ const MAX_HOPS = 4;
 
 const fail = (status: number, error: string) => Response.json({ error }, { status });
 
-const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+const clean = (v: string | undefined) => (v ?? "").trim().replace(/^["']+|["']+$/g, "").trim();
+const SUPABASE_URL = (() => {
+  const raw = clean(process.env.NEXT_PUBLIC_SUPABASE_URL);
+  try {
+    return raw ? new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`).origin : "";
+  } catch {
+    return "";
+  }
+})();
+const SUPABASE_KEY = clean(process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY);
 
 /** With accounts on, only signed-in people may use this route. The login is checked with Supabase itself. */
 async function isSignedIn(request: Request) {

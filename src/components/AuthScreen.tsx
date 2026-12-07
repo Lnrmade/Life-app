@@ -22,12 +22,12 @@ function explain(message: string): string {
   return message;
 }
 
-export function AuthScreen({ mode, onRecovered }: { mode: "login" | "recovery"; onRecovered: () => void }) {
-  const [tab, setTab] = useState<Tab>("login");
+export function AuthScreen({ mode, onRecovered, initialError = "" }: { mode: "login" | "recovery"; onRecovered: () => void; initialError?: string }) {
+  const [tab, setTab] = useState<Tab>(initialError ? "forgot" : "login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(initialError);
   const [info, setInfo] = useState("");
 
   const sb = supabase;
